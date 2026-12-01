@@ -1,115 +1,117 @@
 ﻿namespace Homework
 {
     internal class Program
-    {        
-		static void Main(string[] args)
+    {
+        static void Main(string[] args)
         {
-            Console.WriteLine("Enter numbers-—and only numbers—-separated by spaces");
+            Console.WriteLine("Enter numbers — and only numbers — separated by spaces");
             while (true)
             {
                 string? input = Console.ReadLine();
+                if (string.IsNullOrWhiteSpace(input))
+                    break;
 
-                if (string.IsNullOrWhiteSpace(input))   break;
-                List<int> numbers = Sorter.HeapSort(input);
-                
+                List<int> numbers = Sorter.MergeSort(input);
+
                 if (numbers.Count == 0)
                 {
                     Console.WriteLine("No valid numbers found. Try again");
                     continue;
                 }
 
-                foreach (var n in numbers)
-                {
-                    Console.Write(n + " "); 
-                }
-                Console.WriteLine();
+                Console.WriteLine(string.Join(" ", numbers));
             }
         }
     }
-    public static class Sorter 
+
+    public static class Sorter
     {
-
-        public static List<int> HeapSort(string input)
+        public static List<int> MergeSort(string input)
         {
-
             var segments = input.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var array = new List<int>();
 
-            for (int i = 0; i < segments.Length; i++)
+            foreach (var segment in segments)
             {
-                if (!HasExtraCharacters(segments[i]))
+                if (!HasExtraCharacters(segment) && int.TryParse(segment, out int number))
                 {
-                    array.Add(int.Parse(segments[i]));
+                    array.Add(number);
                 }
             }
-            int n = array.Count;
 
-            if (n == 0) return new List<int>();
+            if (array.Count <= 1)
+                return array;
 
-            for (int i = n / 2 - 1; i >= 0; i--)
-                Heapify(array, n, i);
-
-            for (int i = n - 1; i > 0; i--)
-            {
-                int temp = array[0];
-                array[0] = array[i];
-                array[i] = temp;
-
-                Heapify(array, i, 0);
-            }
-            return array;
+            return MergeSortRecursive(array);
         }
 
-        private static void Heapify(List<int> array, int heapSize, int rootIndex)
+        private static List<int> MergeSortRecursive(List<int> list)
         {
-            int largest = rootIndex;
-            int left  = 2 * rootIndex + 1; // Левый дочерний элемент
-            int right = 2 * rootIndex + 2; // Правый дочерний элемент
+            if (list.Count <= 1)
+                return list;
 
-            // Если дочерние элемент больше корня
-            if (left < heapSize && array[left] > array[largest])
-                largest = left;
+            int mid = list.Count / 2;
 
-            if (right < heapSize && array[right] > array[largest])
-                largest = right;
+            List<int> left = list.GetRange(0, mid);
+            List<int> right = list.GetRange(mid, list.Count - mid);
 
-            if (largest != rootIndex)
+            return Merge(MergeSortRecursive(left), MergeSortRecursive(right));
+        }
+
+        private static List<int> Merge(List<int> left, List<int> right)
+        {
+            var result = new List<int>(left.Count + right.Count);
+            int i = 0, j = 0;
+
+            while (i < left.Count && j < right.Count)
             {
-                int swap = array[rootIndex];
-                array[rootIndex] = array[largest];
-                array[largest] = swap;
-
-                // Рекурсия для поддерева
-                Heapify(array, heapSize, largest);
+                if (left[i] <= right[j])
+                {
+                    result.Add(left[i]);
+                    i++;
+                }
+                else
+                {
+                    result.Add(right[j]);
+                    j++;
+                }
             }
+
+            while (i < left.Count)
+            {
+                result.Add(left[i]);
+                i++;
+            }
+
+            while (j < right.Count)
+            {
+                result.Add(right[j]);
+                j++;
+            }
+
+            return result;
         }
 
         public static bool HasExtraCharacters(string input)
         {
-            if (input.Length == 0) return true;
-            
+            if (string.IsNullOrEmpty(input))
+                return true;
+
             int start = 0;
             if (input[0] == '-')
             {
-                if (input.Length == 1) return true;
+                if (input.Length == 1)
+                    return true;
                 start = 1;
             }
 
             for (int i = start; i < input.Length; i++)
             {
-                char c = input[i];
-                if (c < '0' || c > '9')
-                {
+                if (input[i] < '0' || input[i] > '9')
                     return true;
-                }
             }
             return false;
         }
 
-        private static bool Swap<T>(this List<T> list, int index1, int index2)
-        {
-            (list[index1], list[index2]) = (list[index2], list[index1]);
-            return true;
-        }
     }
 }
