@@ -1,169 +1,177 @@
-﻿namespace Homework
+﻿using System.Text;
+
+public record LogRecord(string Level, string Text);
+
+public interface ILogHandler
 {
-    internal class Program
-    {        
-		static void Main(string[] args)
+    void Handle(LogRecord record);
+}
+
+public class ConsoleHandler : ILogHandler
+{
+    public void Handle(LogRecord record)
+    {
+        Console.WriteLine($"[{record.Level}] {record.Text}");
+    }
+}
+
+public class FileHandler : ILogHandler
+{
+    private readonly string _filename;
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+
+    public FileHandler(string filename)
+    {
+        _filename = filename ?? throw new ArgumentNullException(nameof(filename));
+    }
+
+    public void Handle(LogRecord record)
+    {
+        File.AppendAllText(_filename, $"[{record.Level}] {record.Text}\n", Utf8NoBom);
+    }
+}
+
+public class Logger : IEnumerable<LogRecord>
+{
+    public static readonly string[] Levels = { "INFO", "WARN", "ERROR" };
+
+    private readonly LinkedList<LogRecord> _buffer = new();
+    private readonly int _maxRecords;
+    private readonly List<ILogHandler> _handlers;
+
+    public Logger(int maxRecords = 5, IEnumerable<ILogHandler>? handlers = null)
+    {
+        if (maxRecords <= 0)
+            throw new ArgumentException("maxRecords должно быть положительным целым числом");
+        _maxRecords = maxRecords;
+        _handlers = handlers?.ToList() ?? new List<ILogHandler>();
+    }
+
+    private static void ValidateLevel(string level)
+    {
+        if (level != "INFO" && level != "WARN" && level != "ERROR")
+            throw new ArgumentException($"Неизвестный уровень: {level}");
+    }
+
+    public LogRecord Log(string level, string text)
+    {
+        ValidateLevel(level);                 
+        var record = new LogRecord(level, text);
+
+        _buffer.AddLast(record);              
+        while (_buffer.Count > _maxRecords)  
+            _buffer.RemoveFirst();
+
+        foreach (var h in _handlers) h.Handle(record);
+        return record;
+    }
+
+    public LogRecord LogInfo(string text)  => Log("INFO",  text);
+    public LogRecord LogWarn(string text)  => Log("WARN",  text);
+    public LogRecord LogError(string text) => Log("ERROR", text);
+
+    public List<LogRecord> GetByLevel(string level)
+    {
+        ValidateLevel(level);
+        return _buffer.Where(r => r.Level == level).ToList();
+    }
+
+    public Dictionary<string, int> GetStatistics()
+    {
+        var counter = new Dictionary<string, int>();
+        foreach (var lvl in Levels) counter[lvl] = 0;
+        foreach (var r in _buffer) counter[r.Level]++;
+        return counter;
+    }
+
+    public Dictionary<string, List<LogRecord>> GroupByLevel()
+    {
+        var grouped = new Dictionary<string, List<LogRecord>>();
+        foreach (var lvl in Levels) grouped[lvl] = new List<LogRecord>();
+        foreach (var r in _buffer) grouped[r.Level].Add(r);
+        return grouped;
+    }
+
+    public void Clear() => _buffer.Clear();
+
+    public int Count => _buffer.Count;
+
+    public LogRecord this[int index]
+    {
+        get
         {
-            Console.WriteLine("Enter numbers-—and only numbers—-separated by spaces");
-            while (true)
-            {
-                string? input = Console.ReadLine();
-
-                if (string.IsNullOrWhiteSpace(input))   break;
-                List<int> numbers = Sorter.RadixSort(input);
-                
-                if (numbers.Count == 0)
-                {
-                    Console.WriteLine("No valid numbers found. Try again");
-                    continue;
-                }
-
-                foreach (var n in numbers)
-                {
-                    Console.Write(n + " "); 
-                }
-                Console.WriteLine();
-            }
+            if (index < 0) index += _buffer.Count;
+            if (index < 0 || index >= _buffer.Count)
+                throw new IndexOutOfRangeException($"Индекс {index} за пределами буфера (size={_buffer.Count})");
+            return _buffer.ElementAt(index);
         }
     }
-    public static class Sorter 
+
+    public IEnumerator<LogRecord> GetEnumerator() => _buffer.GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+// ===== Тесты =====
+class Program
+{
+    static void Main()
     {
-        public static List<int> RadixSort(string input)
-    {
-        // 1. Ручной парсинг в один проход без LINQ для максимальной скорости
-        var segments = input.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        int[] buffer = new int[segments.Length];
-        int count = 0;
+        const string filePath = "log.txt";
+        if (File.Exists(filePath)) File.Delete(filePath);
 
-        for (int i = 0; i < segments.Length; i++)
-        {
-            if (!HasExtraCharacters(segments[i]))
-            {
-                buffer[count++] = int.Parse(segments[i]);
-            }
-        }
+        var logger = new Logger(
+            maxRecords: 3,
+            handlers: new ILogHandler[] { new ConsoleHandler(), new FileHandler(filePath) });
 
-        if (count == 0) return new List<int>();
+        Console.WriteLine("=== Добавление сообщений ===");
+        logger.LogInfo("Старт");
+        logger.LogWarn("Мало памяти");
+        logger.LogError("Нет соединения");
+        logger.LogInfo("Повторный запуск");
 
-        // Отрезаем невалидные хвосты, если они были
-        if (count < buffer.Length)
-        {
-            Array.Resize(ref buffer, count);
-        }
+        Console.WriteLine($"\nlen(logger) = {logger.Count}");
 
-        // 2. Трансформация знака: инвертируем старший бит (делаем все числа "положительными")
-        for (int i = 0; i < buffer.Length; i++)
-        {
-            buffer[i] ^= unchecked((int)0x80000000);
-        }
+        Console.WriteLine("\n=== Статистика (Counter) ===");
+        foreach (var kv in logger.GetStatistics())
+            Console.WriteLine($"  {kv.Key}: {kv.Value}");
 
-        // Вспомогательный массив для стабильной сортировки (аллокация один раз)
-        int[] output = new int[buffer.Length];
+        Console.WriteLine("\n=== Группировка (defaultdict) ===");
+        foreach (var kv in logger.GroupByLevel())
+            Console.WriteLine($"  {kv.Key}: [{string.Join(", ", kv.Value.Select(r => r.Text))}]");
 
-        // 3. Побайтовая поразрядная сортировка (4 прохода по 8 бит = 32 бита целого числа)
-        // Массив частот теперь размером 256 (так как в 1 байте 256 возможных значений)
-        int[] counts = new int[256];
+        Console.WriteLine("\n=== Фильтрация INFO ===");
+        foreach (var r in logger.GetByLevel("INFO"))
+            Console.WriteLine($"  [{r.Level}] {r.Text}");
 
-        for (int shift = 0; shift < 32; shift += 8)
-        {
-            // Очищаем массив частот
-            Array.Clear(counts, 0, 256);
+        Console.WriteLine("\n=== Индексация ===");
+        Console.WriteLine($"  logger[0]  = {logger[0].Text}");
+        Console.WriteLine($"  logger[-1] = {logger[-1].Text}");
+        try { Console.WriteLine(logger[99]); }
+        catch (IndexOutOfRangeException e) { Console.WriteLine($"  IndexError: {e.Message}"); }
 
-            // Подсчет вхождений байта
-            for (int i = 0; i < buffer.Length; i++)
-            {
-                int byteValue = (buffer[i] >> shift) & 0xFF;
-                counts[byteValue]++;
-            }
+        Console.WriteLine("\n=== Перебор через foreach ===");
+        foreach (var r in logger)
+            Console.WriteLine($"  [{r.Level}] {r.Text}");
 
-            // Вычисление префиксных сумм (позиций)
-            for (int i = 1; i < 256; i++)
-            {
-                counts[i] += counts[i - 1];
-            }
+        Console.WriteLine("\n=== Два независимых журнала ===");
+        var logger2 = new Logger(2);
+        logger2.LogInfo("Второй журнал — A");
+        logger2.LogInfo("Второй журнал — B");
+        Console.WriteLine($"  logger1.Count = {logger.Count}, logger2.Count = {logger2.Count}");
 
-            // Перенос элементов в выходной массив (идем с конца для стабильности)
-            for (int i = buffer.Length - 1; i >= 0; i--)
-            {
-                int byteValue = (buffer[i] >> shift) & 0xFF;
-                output[counts[byteValue] - 1] = buffer[i];
-                counts[byteValue]--;
-            }
+        Console.WriteLine("\n=== Неизвестный уровень ===");
+        try { logger.Log("DEBUG", "test"); }
+        catch (ArgumentException e) { Console.WriteLine($"  log(): {e.Message}"); }
+        try { logger.GetByLevel("DEBUG"); }
+        catch (ArgumentException e) { Console.WriteLine($"  get_by_level(): {e.Message}"); }
 
-            // Меняем массивы местами (без лишнего копирования)
-            int[] temp = buffer;
-            buffer = output;
-            output = temp;
-        }
+        Console.WriteLine("\n=== clear() ===");
+        logger.Clear();
+        Console.WriteLine($"  len = {logger.Count}, " +
+                          $"sum(stats) = {logger.GetStatistics().Values.Sum()}, " +
+                          $"group INFO = {logger.GroupByLevel()["INFO"].Count}");
 
-        // 4. Обратная трансформация знака (возвращаем минусы на место)
-        List<int> result = new List<int>(buffer.Length);
-        for (int i = 0; i < buffer.Length; i++)
-        {
-            buffer[i] ^= unchecked((int)0x80000000);
-            result.Add(buffer[i]);
-        }
-
-        return result;
-        }
-
-        public static bool HasExtraCharacters(string input)
-        {
-            if (input.Length == 0) return true;
-            
-            int start = 0;
-            if (input[0] == '-')
-            {
-                if (input.Length == 1) return true; // Одиночный минус — не число
-                start = 1;
-            }
-
-            for (int i = start; i < input.Length; i++)
-            {
-                char c = input[i];
-                if (c < '0' || c > '9')
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        static void CountSort(List<int> list, int exp)
-        {
-            int n = list.Count;
-            int[] output = new int[n];
-            int[] count = new int[10];
-
-            for (int i = 0; i < n; i++)
-            {
-                int digit = (list[i] / exp) % 10;
-                count[digit]++;
-            }
-
-            for (int i = 1; i < 10; i++)
-            {
-                count[i] += count[i - 1];
-            }
-
-            for (int i = n - 1; i >= 0; i--)
-            {
-                int digit = (list[i] / exp) % 10;
-                output[count[digit] - 1] = list[i];
-                count[digit]--;
-            }
-
-            // Перезаписываем элементы в исходном List
-            for (int i = 0; i < n; i++)
-            {
-                list[i] = output[i];
-            }
-        }
-
-        private static bool Swap<T>(this List<T> list, int index1, int index2)
-        {
-            (list[index1], list[index2]) = (list[index2], list[index1]);
-            return true;
-        }
+        Console.WriteLine("\n=== Содержимое log.txt ===");
+        Console.WriteLine(File.ReadAllText(filePath));
     }
 }
