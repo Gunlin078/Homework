@@ -1,177 +1,166 @@
-﻿using System.Text;
+﻿using System.Reflection;
 
-public record LogRecord(string Level, string Text);
-
-public interface ILogHandler
+public interface ISupportsDeposit
 {
-    void Handle(LogRecord record);
+    void Deposit(decimal amount);
 }
 
-public class ConsoleHandler : ILogHandler
+public class BankAccount
 {
-    public void Handle(LogRecord record)
+    public string Owner { get; }
+    private readonly string _pin;
+    protected decimal _balance;
+
+    public BankAccount(string owner, string pin, decimal balance = 0.0m)
     {
-        Console.WriteLine($"[{record.Level}] {record.Text}");
+        if (balance < 0)
+            throw new ArgumentException("Начальный баланс не может быть отрицательным");
+        Owner = owner;
+        _pin = pin;
+        _balance = balance;
+    }
+
+    public decimal Balance => _balance;
+
+    public void Deposit(decimal amount)
+    {
+        if (amount <= 0)
+            throw new ArgumentException("Сумма пополнения должна быть больше нуля");
+        _balance += amount;
+    }
+
+    public virtual void Withdraw(decimal amount, string pin)
+    {
+        if (!CheckPin(pin))
+            throw new ArgumentException("Неверный ПИН-код");
+        if (amount <= 0)
+            throw new ArgumentException("Сумма снятия должна быть больше нуля");
+        if (amount > _balance)
+            throw new ArgumentException("Недостаточно средств на счёте");
+        _balance -= amount;
+    }
+
+    public bool CheckPin(string pin) => pin == _pin;
+}
+
+public class SavingsAccount : BankAccount
+{
+    public static readonly decimal InterestRate = 0.10m;
+
+    public SavingsAccount(string owner, string pin, decimal balance = 0.0m) 
+        : base(owner, pin, balance) 
+    { 
+    }
+
+    public void AddInterest()
+    {
+        _balance += _balance * InterestRate;
+    }
+
+    public override void Withdraw(decimal amount, string pin)
+    {
+        if (amount > _balance / 2)
+            throw new ArgumentException("С накопительного счёта нельзя снимать больше половины баланса за раз");
+        base.Withdraw(amount, pin);
     }
 }
 
-public class FileHandler : ILogHandler
+public class Wallet : ISupportsDeposit
 {
-    private readonly string _filename;
-    private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+    public decimal Money { get; private set; }
 
-    public FileHandler(string filename)
+    public void Deposit(decimal amount)
     {
-        _filename = filename ?? throw new ArgumentNullException(nameof(filename));
-    }
-
-    public void Handle(LogRecord record)
-    {
-        File.AppendAllText(_filename, $"[{record.Level}] {record.Text}\n", Utf8NoBom);
+        if (amount <= 0)
+            throw new ArgumentException("Сумма должна быть больше нуля");
+        Money += amount;
     }
 }
 
-public class Logger : IEnumerable<LogRecord>
+public static class Bank
 {
-    public static readonly string[] Levels = { "INFO", "WARN", "ERROR" };
-
-    private readonly LinkedList<LogRecord> _buffer = new();
-    private readonly int _maxRecords;
-    private readonly List<ILogHandler> _handlers;
-
-    public Logger(int maxRecords = 5, IEnumerable<ILogHandler>? handlers = null)
+    public static void Transfer(BankAccount source, ISupportsDeposit target, decimal amount, string pin)
     {
-        if (maxRecords <= 0)
-            throw new ArgumentException("maxRecords должно быть положительным целым числом");
-        _maxRecords = maxRecords;
-        _handlers = handlers?.ToList() ?? new List<ILogHandler>();
+        source.Withdraw(amount, pin);
+        target.Deposit(amount);
     }
+}
 
-    private static void ValidateLevel(string level)
+public class Program
+{
+    public static void Main()
     {
-        if (level != "INFO" && level != "WARN" && level != "ERROR")
-            throw new ArgumentException($"Неизвестный уровень: {level}");
-    }
+        Console.WriteLine("=== 1. Базовые операции (Иван) ===");
+        var ivan = new BankAccount("Иван", "1234", 1000m);
+        ivan.Deposit(500m);
+        ivan.Withdraw(200m, "1234");
+        Console.WriteLine($"Баланс Ивана: {ivan.Balance}");
 
-    public LogRecord Log(string level, string text)
-    {
-        ValidateLevel(level);                 
-        var record = new LogRecord(level, text);
-
-        _buffer.AddLast(record);              
-        while (_buffer.Count > _maxRecords)  
-            _buffer.RemoveFirst();
-
-        foreach (var h in _handlers) h.Handle(record);
-        return record;
-    }
-
-    public LogRecord LogInfo(string text)  => Log("INFO",  text);
-    public LogRecord LogWarn(string text)  => Log("WARN",  text);
-    public LogRecord LogError(string text) => Log("ERROR", text);
-
-    public List<LogRecord> GetByLevel(string level)
-    {
-        ValidateLevel(level);
-        return _buffer.Where(r => r.Level == level).ToList();
-    }
-
-    public Dictionary<string, int> GetStatistics()
-    {
-        var counter = new Dictionary<string, int>();
-        foreach (var lvl in Levels) counter[lvl] = 0;
-        foreach (var r in _buffer) counter[r.Level]++;
-        return counter;
-    }
-
-    public Dictionary<string, List<LogRecord>> GroupByLevel()
-    {
-        var grouped = new Dictionary<string, List<LogRecord>>();
-        foreach (var lvl in Levels) grouped[lvl] = new List<LogRecord>();
-        foreach (var r in _buffer) grouped[r.Level].Add(r);
-        return grouped;
-    }
-
-    public void Clear() => _buffer.Clear();
-
-    public int Count => _buffer.Count;
-
-    public LogRecord this[int index]
-    {
-        get
+        Console.WriteLine("\n=== 2. Накопительный счёт (Мария) ===");
+        var maria = new SavingsAccount("Мария", "0000", 10000m);
+        maria.AddInterest();
+        Console.WriteLine($"Баланс после процентов: {maria.Balance}");
+        
+        try
         {
-            if (index < 0) index += _buffer.Count;
-            if (index < 0 || index >= _buffer.Count)
-                throw new IndexOutOfRangeException($"Индекс {index} за пределами буфера (size={_buffer.Count})");
-            return _buffer.ElementAt(index);
+            maria.Withdraw(6000m, "0000");
         }
-    }
+        catch (ArgumentException e)
+        {
+            Console.WriteLine($"Ошибка снятия 6000: {e.Message}");
+        }
+        
+        maria.Withdraw(5000m, "0000");
+        Console.WriteLine($"Баланс после снятия 5000: {maria.Balance}");
 
-    public IEnumerator<LogRecord> GetEnumerator() => _buffer.GetEnumerator();
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-}
+        Console.WriteLine("\n=== 3. Перевод и Протокол (Wallet) ===");
+        var wallet = new Wallet();
+        Bank.Transfer(ivan, wallet, 300m, "1234");
+        Console.WriteLine($"Баланс Ивана после перевода: {ivan.Balance}");
+        Console.WriteLine($"Деньги в кошельке: {wallet.Money}");
+        
+        Console.WriteLine($"Wallet реализует ISupportsDeposit: {wallet is ISupportsDeposit}");
 
-// ===== Тесты =====
-class Program
-{
-    static void Main()
-    {
-        const string filePath = "log.txt";
-        if (File.Exists(filePath)) File.Delete(filePath);
+        Console.WriteLine("\n=== 4. Обработка ошибок ===");
+        try { ivan.Withdraw(100m, "9999"); } catch (Exception e) { Console.WriteLine($"Неверный ПИН: {e.Message}"); }
+        try { ivan.Deposit(-50m); } catch (Exception e) { Console.WriteLine($"Отрицательное пополнение: {e.Message}"); }
+        try { ivan.Withdraw(99999m, "1234"); } catch (Exception e) { Console.WriteLine($"Перерасход: {e.Message}"); }
+        
+        try
+        {
+            dynamic dynIvan = ivan;
+            dynIvan.Balance = 100m;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"Попытка изменения Balance: {e.Message}");
+        }
 
-        var logger = new Logger(
-            maxRecords: 3,
-            handlers: new ILogHandler[] { new ConsoleHandler(), new FileHandler(filePath) });
+        Console.WriteLine("\n=== 5. Наследование и Инкапсуляция ===");
+        Console.WriteLine($"issubclass(SavingsAccount, BankAccount): {typeof(SavingsAccount).IsSubclassOf(typeof(BankAccount))}");
+        Console.WriteLine($"isinstance(maria, BankAccount): {maria is BankAccount}");
+        Console.WriteLine($"isinstance(ivan, SavingsAccount): {ivan is SavingsAccount}");
+        
+        try
+        {
+            Console.WriteLine($"Прямой доступ к _pin: {ivan.GetType().GetField("_pin", BindingFlags.NonPublic | BindingFlags.Instance)}");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"Ошибка: {e.Message}");
+        }
 
-        Console.WriteLine("=== Добавление сообщений ===");
-        logger.LogInfo("Старт");
-        logger.LogWarn("Мало памяти");
-        logger.LogError("Нет соединения");
-        logger.LogInfo("Повторный запуск");
+        try
+        {
+            var pinField = typeof(BankAccount).GetField("_pin", BindingFlags.NonPublic | BindingFlags.Instance);
+            Console.WriteLine($"Доступ через Reflection (аналог name mangling): {pinField?.GetValue(ivan)}");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"Ошибка: {e.Message}");
+        }
 
-        Console.WriteLine($"\nlen(logger) = {logger.Count}");
-
-        Console.WriteLine("\n=== Статистика (Counter) ===");
-        foreach (var kv in logger.GetStatistics())
-            Console.WriteLine($"  {kv.Key}: {kv.Value}");
-
-        Console.WriteLine("\n=== Группировка (defaultdict) ===");
-        foreach (var kv in logger.GroupByLevel())
-            Console.WriteLine($"  {kv.Key}: [{string.Join(", ", kv.Value.Select(r => r.Text))}]");
-
-        Console.WriteLine("\n=== Фильтрация INFO ===");
-        foreach (var r in logger.GetByLevel("INFO"))
-            Console.WriteLine($"  [{r.Level}] {r.Text}");
-
-        Console.WriteLine("\n=== Индексация ===");
-        Console.WriteLine($"  logger[0]  = {logger[0].Text}");
-        Console.WriteLine($"  logger[-1] = {logger[-1].Text}");
-        try { Console.WriteLine(logger[99]); }
-        catch (IndexOutOfRangeException e) { Console.WriteLine($"  IndexError: {e.Message}"); }
-
-        Console.WriteLine("\n=== Перебор через foreach ===");
-        foreach (var r in logger)
-            Console.WriteLine($"  [{r.Level}] {r.Text}");
-
-        Console.WriteLine("\n=== Два независимых журнала ===");
-        var logger2 = new Logger(2);
-        logger2.LogInfo("Второй журнал — A");
-        logger2.LogInfo("Второй журнал — B");
-        Console.WriteLine($"  logger1.Count = {logger.Count}, logger2.Count = {logger2.Count}");
-
-        Console.WriteLine("\n=== Неизвестный уровень ===");
-        try { logger.Log("DEBUG", "test"); }
-        catch (ArgumentException e) { Console.WriteLine($"  log(): {e.Message}"); }
-        try { logger.GetByLevel("DEBUG"); }
-        catch (ArgumentException e) { Console.WriteLine($"  get_by_level(): {e.Message}"); }
-
-        Console.WriteLine("\n=== clear() ===");
-        logger.Clear();
-        Console.WriteLine($"  len = {logger.Count}, " +
-                          $"sum(stats) = {logger.GetStatistics().Values.Sum()}, " +
-                          $"group INFO = {logger.GroupByLevel()["INFO"].Count}");
-
-        Console.WriteLine("\n=== Содержимое log.txt ===");
-        Console.WriteLine(File.ReadAllText(filePath));
+        Console.WriteLine("\n=== 6. Проверка типов ===");
+        Console.WriteLine("Success: no issues found (C# компилятор проверяет типы на этапе сборки)");
     }
 }
