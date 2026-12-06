@@ -1,166 +1,157 @@
-﻿using System.Reflection;
+﻿using System;
 
-public interface ISupportsDeposit
+// Часть 1. Фабричный метод
+public interface INotification
 {
-    void Deposit(decimal amount);
+    string Send(string message);
 }
 
-public class BankAccount
+public class EmailNotification : INotification
 {
-    public string Owner { get; }
-    private readonly string _pin;
-    protected decimal _balance;
-
-    public BankAccount(string owner, string pin, decimal balance = 0.0m)
-    {
-        if (balance < 0)
-            throw new ArgumentException("Начальный баланс не может быть отрицательным");
-        Owner = owner;
-        _pin = pin;
-        _balance = balance;
-    }
-
-    public decimal Balance => _balance;
-
-    public void Deposit(decimal amount)
-    {
-        if (amount <= 0)
-            throw new ArgumentException("Сумма пополнения должна быть больше нуля");
-        _balance += amount;
-    }
-
-    public virtual void Withdraw(decimal amount, string pin)
-    {
-        if (!CheckPin(pin))
-            throw new ArgumentException("Неверный ПИН-код");
-        if (amount <= 0)
-            throw new ArgumentException("Сумма снятия должна быть больше нуля");
-        if (amount > _balance)
-            throw new ArgumentException("Недостаточно средств на счёте");
-        _balance -= amount;
-    }
-
-    public bool CheckPin(string pin) => pin == _pin;
+    public string Send(string message) => $"[EMAIL] {message}";
 }
 
-public class SavingsAccount : BankAccount
+public class SmsNotification : INotification
 {
-    public static readonly decimal InterestRate = 0.10m;
+    public string Send(string message) => $"[SMS] {message}";
+}
 
-    public SavingsAccount(string owner, string pin, decimal balance = 0.0m) 
-        : base(owner, pin, balance) 
-    { 
-    }
+public class PushNotification : INotification
+{
+    public string Send(string message) => $"[PUSH] {message}";
+}
 
-    public void AddInterest()
+public static class NotificationFactory
+{
+    public static INotification CreateNotification(string kind)
     {
-        _balance += _balance * InterestRate;
-    }
-
-    public override void Withdraw(decimal amount, string pin)
-    {
-        if (amount > _balance / 2)
-            throw new ArgumentException("С накопительного счёта нельзя снимать больше половины баланса за раз");
-        base.Withdraw(amount, pin);
+        return kind.ToLower() switch
+        {
+            "email" => new EmailNotification(),
+            "sms" => new SmsNotification(),
+            "push" => new PushNotification(),
+            _ => throw new ArgumentException($"Неизвестный тип уведомления: {kind}")
+        };
     }
 }
 
-public class Wallet : ISupportsDeposit
+// Часть 2. Адаптер
+public class FahrenheitSensor
 {
-    public decimal Money { get; private set; }
+    private readonly double _temperatureF;
 
-    public void Deposit(decimal amount)
+    public FahrenheitSensor(double temperatureF)
     {
-        if (amount <= 0)
-            throw new ArgumentException("Сумма должна быть больше нуля");
-        Money += amount;
+        _temperatureF = temperatureF;
+    }
+
+    public double GetFahrenheit() => _temperatureF;
+}
+
+public interface ICelsiusSensor
+{
+    double GetCelsius();
+}
+
+public class CelsiusAdapter : ICelsiusSensor
+{
+    private readonly FahrenheitSensor _sensor;
+
+    public CelsiusAdapter(FahrenheitSensor sensor)
+    {
+        _sensor = sensor ?? throw new ArgumentNullException(nameof(sensor));
+    }
+
+    public double GetCelsius() => (_sensor.GetFahrenheit() - 32) * 5.0 / 9.0;
+}
+
+public static class TemperatureViewer
+{
+    public static void ShowTemperature(ICelsiusSensor sensor)
+    {
+        Console.WriteLine($"{sensor.GetCelsius():F1} °C");
     }
 }
 
-public static class Bank
+// Часть 3. Стратегия
+public interface IDeliveryStrategy
 {
-    public static void Transfer(BankAccount source, ISupportsDeposit target, decimal amount, string pin)
+    double Cost(double weight);
+}
+
+public class StandardDelivery : IDeliveryStrategy
+{
+    public double Cost(double weight) => weight * 10.0;
+}
+
+public class ExpressDelivery : IDeliveryStrategy
+{
+    public double Cost(double weight) => weight * 25.0;
+}
+
+public class PickupDelivery : IDeliveryStrategy
+{
+    public double Cost(double weight) => 0.0;
+}
+
+public class Order
+{
+    public double Weight { get; }
+    private IDeliveryStrategy _delivery;
+
+    public Order(double weight, IDeliveryStrategy delivery)
     {
-        source.Withdraw(amount, pin);
-        target.Deposit(amount);
+        Weight = weight;
+        _delivery = delivery ?? throw new ArgumentNullException(nameof(delivery));
     }
+
+    public void SetDelivery(IDeliveryStrategy delivery)
+    {
+        _delivery = delivery ?? throw new ArgumentNullException(nameof(delivery));
+    }
+
+    public double Total() => _delivery.Cost(Weight);
 }
 
 public class Program
 {
     public static void Main()
     {
-        Console.WriteLine("=== 1. Базовые операции (Иван) ===");
-        var ivan = new BankAccount("Иван", "1234", 1000m);
-        ivan.Deposit(500m);
-        ivan.Withdraw(200m, "1234");
-        Console.WriteLine($"Баланс Ивана: {ivan.Balance}");
+        Console.WriteLine("=== 1. Фабричный метод ===");
+        var email = NotificationFactory.CreateNotification("email");
+        var sms = NotificationFactory.CreateNotification("sms");
+        var push = NotificationFactory.CreateNotification("push");
 
-        Console.WriteLine("\n=== 2. Накопительный счёт (Мария) ===");
-        var maria = new SavingsAccount("Мария", "0000", 10000m);
-        maria.AddInterest();
-        Console.WriteLine($"Баланс после процентов: {maria.Balance}");
-        
+        Console.WriteLine(email.Send("Заказ готов"));
+        Console.WriteLine(sms.Send("Заказ готов"));
+        Console.WriteLine(push.Send("Заказ готов"));
+
         try
         {
-            maria.Withdraw(6000m, "0000");
+            var pigeon = NotificationFactory.CreateNotification("pigeon");
         }
         catch (ArgumentException e)
         {
-            Console.WriteLine($"Ошибка снятия 6000: {e.Message}");
-        }
-        
-        maria.Withdraw(5000m, "0000");
-        Console.WriteLine($"Баланс после снятия 5000: {maria.Balance}");
-
-        Console.WriteLine("\n=== 3. Перевод и Протокол (Wallet) ===");
-        var wallet = new Wallet();
-        Bank.Transfer(ivan, wallet, 300m, "1234");
-        Console.WriteLine($"Баланс Ивана после перевода: {ivan.Balance}");
-        Console.WriteLine($"Деньги в кошельке: {wallet.Money}");
-        
-        Console.WriteLine($"Wallet реализует ISupportsDeposit: {wallet is ISupportsDeposit}");
-
-        Console.WriteLine("\n=== 4. Обработка ошибок ===");
-        try { ivan.Withdraw(100m, "9999"); } catch (Exception e) { Console.WriteLine($"Неверный ПИН: {e.Message}"); }
-        try { ivan.Deposit(-50m); } catch (Exception e) { Console.WriteLine($"Отрицательное пополнение: {e.Message}"); }
-        try { ivan.Withdraw(99999m, "1234"); } catch (Exception e) { Console.WriteLine($"Перерасход: {e.Message}"); }
-        
-        try
-        {
-            dynamic dynIvan = ivan;
-            dynIvan.Balance = 100m;
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine($"Попытка изменения Balance: {e.Message}");
-        }
-
-        Console.WriteLine("\n=== 5. Наследование и Инкапсуляция ===");
-        Console.WriteLine($"issubclass(SavingsAccount, BankAccount): {typeof(SavingsAccount).IsSubclassOf(typeof(BankAccount))}");
-        Console.WriteLine($"isinstance(maria, BankAccount): {maria is BankAccount}");
-        Console.WriteLine($"isinstance(ivan, SavingsAccount): {ivan is SavingsAccount}");
-        
-        try
-        {
-            Console.WriteLine($"Прямой доступ к _pin: {ivan.GetType().GetField("_pin", BindingFlags.NonPublic | BindingFlags.Instance)}");
-        }
-        catch (Exception e)
-        {
             Console.WriteLine($"Ошибка: {e.Message}");
         }
 
-        try
-        {
-            var pinField = typeof(BankAccount).GetField("_pin", BindingFlags.NonPublic | BindingFlags.Instance);
-            Console.WriteLine($"Доступ через Reflection (аналог name mangling): {pinField?.GetValue(ivan)}");
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine($"Ошибка: {e.Message}");
-        }
+        Console.WriteLine("\n=== 2. Адаптер ===");
+        var fahrenheitSensor1 = new FahrenheitSensor(212);
+        var adapter1 = new CelsiusAdapter(fahrenheitSensor1);
+        TemperatureViewer.ShowTemperature(adapter1);
 
-        Console.WriteLine("\n=== 6. Проверка типов ===");
-        Console.WriteLine("Success: no issues found (C# компилятор проверяет типы на этапе сборки)");
+        var fahrenheitSensor2 = new FahrenheitSensor(32);
+        var adapter2 = new CelsiusAdapter(fahrenheitSensor2);
+        TemperatureViewer.ShowTemperature(adapter2);
+
+        Console.WriteLine("\n=== 3. Стратегия ===");
+        var order = new Order(2.0, new StandardDelivery());
+        Console.WriteLine($"Стандартная доставка: {order.Total():F1}");
+
+        order.SetDelivery(new ExpressDelivery());
+        Console.WriteLine($"Экспресс-доставка: {order.Total():F1}");
+
+        order.SetDelivery(new PickupDelivery());
+        Console.WriteLine($"Самовывоз: {order.Total():F1}");
     }
 }
