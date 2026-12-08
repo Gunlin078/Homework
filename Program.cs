@@ -11,8 +11,8 @@
 
                 if (string.IsNullOrWhiteSpace(input)) break;
                 
-                // Вызываем MergeSort вместо HeapSort
-                List<int> numbers = Sorter.MergeSort(input);
+                // Вызываем QuickSort
+                List<int> numbers = Sorter.QuickSort(input);
                 
                 if (numbers.Count == 0)
                 {
@@ -31,7 +31,7 @@
 
     public static class Sorter 
     {
-        public static List<int> MergeSort(string input)
+        public static List<int> QuickSort(string input)
         {
             var segments = input.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var array = new List<int>();
@@ -46,66 +46,39 @@
 
             if (array.Count <= 1) return array;
 
-            // Запускаем рекурсивную сортировку
-            return MergeSortRecursive(array);
+            QuickSortRecursive(array, 0, array.Count - 1);
+
+            return array;
         }
 
-        // Рекурсивное деление массива пополам
-        private static List<int> MergeSortRecursive(List<int> array)
+        private static void QuickSortRecursive(List<int> array, int left, int right)
         {
-            if (array.Count <= 1)
-                return array;
+            if (left >= right)
+                return;
 
-            int mid = array.Count / 2;
+            int pivotIndex = Partition(array, left, right);
 
-            // Делим список на левую и правую части
-            List<int> left = array.GetRange(0, mid);
-            List<int> right = array.GetRange(mid, array.Count - mid);
-
-            // Рекурсивно сортируем обе части и сливаем их
-            left = MergeSortRecursive(left);
-            right = MergeSortRecursive(right);
-
-            return Merge(left, right);
+            QuickSortRecursive(array, left, pivotIndex - 1);
+            QuickSortRecursive(array, pivotIndex + 1, right);
         }
 
-        // Слияние двух отсортированных списков в один
-        private static List<int> Merge(List<int> left, List<int> right)
+        // Схема Ломуто 
+        private static int Partition(List<int> array, int left, int right)
         {
-            var result = new List<int>(left.Count + right.Count);
-            int leftIndex = 0;
-            int rightIndex = 0;
+            int pivot = array[right];
+            int i = left - 1;         // Индекс границы элементов меньших опорного
 
-            // Сравниваю элементы из обоих списков и добавляем меньший
-            while (leftIndex < left.Count && rightIndex < right.Count)
+            for (int j = left; j < right; j++)
             {
-                if (left[leftIndex] <= right[rightIndex])
+                if (array[j] <= pivot)
                 {
-                    result.Add(left[leftIndex]);
-                    leftIndex++;
-                }
-                else
-                {
-                    result.Add(right[rightIndex]);
-                    rightIndex++;
+                    i++;
+                    array.Swap(i, j);
                 }
             }
 
-            // Дописываю остатки из левого списка (если есть)
-            while (leftIndex < left.Count)
-            {
-                result.Add(left[leftIndex]);
-                leftIndex++;
-            }
-
-            // Дописываю остатки из правого списка (если есть)
-            while (rightIndex < right.Count)
-            {
-                result.Add(right[rightIndex]);
-                rightIndex++;
-            }
-
-            return result;
+            array.Swap(i + 1, right);
+            return i + 1;
         }
 
         public static bool HasExtraCharacters(string input)
@@ -128,6 +101,12 @@
                 }
             }
             return false;
+        }
+
+        private static bool Swap<T>(this List<T> list, int index1, int index2)
+        {
+            (list[index1], list[index2]) = (list[index2], list[index1]);
+            return true;
         }
     }
 }
