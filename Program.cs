@@ -1,177 +1,180 @@
-﻿using System.Reflection;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 
-public interface ISupportsDeposit
+namespace Homework
 {
-    void Deposit(decimal amount);
-}
-
-// + ISupportsDeposit
-public class BankAccount : ISupportsDeposit
-{
-    public string Owner { get; }
-    private readonly string _pin;
-    protected decimal _balance;
-
-    public BankAccount(string owner, string pin, decimal balance = 0.0m)
+    internal class Program
     {
-        if (balance < 0)
-            throw new ArgumentException("Начальный баланс не может быть отрицательным");
-        Owner = owner;
-        _pin = pin;
-        _balance = balance;
-    }
+        // Сколько чисел сортируется в памяти за один проход (аналог объёма ОЗУ).
+        private const int RUN_SIZE = 4;
 
-    public decimal Balance => _balance;
-
-    public void Deposit(decimal amount)
-    {
-        if (amount <= 0)
-            throw new ArgumentException("Сумма пополнения должна быть больше нуля");
-        _balance += amount;
-    }
-
-    public virtual void Withdraw(decimal amount, string pin)
-    {
-        if (!CheckPin(pin))
-            throw new ArgumentException("Неверный ПИН-код");
-        if (amount <= 0)
-            throw new ArgumentException("Сумма снятия должна быть больше нуля");
-        if (amount > _balance)
-            throw new ArgumentException("Недостаточно средств на счёте");
-        _balance -= amount;
-    }
-
-    public bool CheckPin(string pin) => pin == _pin;
-}
-
-public class SavingsAccount : BankAccount
-{
-    public static readonly decimal InterestRate = 0.10m;
-
-    public SavingsAccount(string owner, string pin, decimal balance = 0.0m)
-        : base(owner, pin, balance)
-    {
-    }
-
-    public void AddInterest()
-    {
-        _balance += _balance * InterestRate;
-    }
-
-    public override void Withdraw(decimal amount, string pin)
-    {
-        if (amount > _balance / 2)
-            throw new ArgumentException("С накопительного счёта нельзя снимать больше половины баланса за раз");
-        base.Withdraw(amount, pin);
-    }
-}
-
-public class Wallet : ISupportsDeposit
-{
-    public decimal Money { get; private set; }
-
-    public void Deposit(decimal amount)
-    {
-        if (amount <= 0)
-            throw new ArgumentException("Сумма должна быть больше нуля");
-        Money += amount;
-    }
-}
-
-public static class Bank
-{
-    public static void Transfer(BankAccount source, ISupportsDeposit target, decimal amount, string pin)
-    {
-        source.Withdraw(amount, pin);
-        target.Deposit(amount);
-    }
-}
-
-public class Program
-{
-    public static void Main()
-    {
-        Console.WriteLine("=== 1. Базовые операции (Иван) ===");
-        var ivan = new BankAccount("Иван", "1234", 1000m);
-        ivan.Deposit(500m);
-        ivan.Withdraw(200m, "1234");
-        Console.WriteLine($"Баланс Ивана: {ivan.Balance}");
-
-        Console.WriteLine("\n=== 2. Накопительный счёт (Мария) ===");
-        var maria = new SavingsAccount("Мария", "0000", 10000m);
-        maria.AddInterest();
-        Console.WriteLine($"Баланс после процентов: {maria.Balance}");
-
-        try
+        static void Main(string[] args)
         {
-            maria.Withdraw(6000m, "0000");
-        }
-        catch (ArgumentException e)
-        {
-            Console.WriteLine($"Ошибка снятия 6000: {e.Message}");
+            Console.WriteLine("Enter numbers—and only numbers—separated by spaces");
+            while (true)
+            {
+                string? input = Console.ReadLine();
+                if (string.IsNullOrWhiteSpace(input)) break;
+
+                var numbers = new List<int>();
+                foreach (var seg in input.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    if (!HasExtraCharacters(seg))
+                        numbers.Add(int.Parse(seg));
+
+                if (numbers.Count == 0)
+                {
+                    Console.WriteLine("No valid numbers found. Try again");
+                    continue;
+                }
+
+                Console.WriteLine($"\n=== Обработка {numbers.Count} чисел ===");
+                var sorted = ExternalMultiPhaseSort(numbers);
+
+                Console.WriteLine("Отсортированный результат:");
+                foreach (var n in sorted) Console.Write(n + " ");
+                Console.WriteLine("\n");
+            }
         }
 
-        maria.Withdraw(5000m, "0000");
-        Console.WriteLine($"Баланс после снятия 5000: {maria.Balance}");
-
-        Console.WriteLine("\n=== 3. Перевод и Протокол (Wallet) ===");
-        var wallet = new Wallet();
-        Bank.Transfer(ivan, wallet, 300m, "1234");
-        Console.WriteLine($"Баланс Ивана после перевода: {ivan.Balance}");
-        Console.WriteLine($"Деньги в кошельке: {wallet.Money}");
-        Console.WriteLine($"Wallet реализует ISupportsDeposit: {wallet is ISupportsDeposit}");
-
-        // + перевод м-у банковскими счетами
-        Console.WriteLine("\n=== 3b. Перевод между банковскими счетами ===");
-        Console.WriteLine($"BankAccount реализует ISupportsDeposit: {ivan is ISupportsDeposit}");
-        Console.WriteLine($"Баланс Ивана до перевода:   {ivan.Balance}");
-        Console.WriteLine($"Баланс Марии до перевода:   {maria.Balance}");
-
-        Bank.Transfer(ivan, maria, 400m, "1234");
-
-        Console.WriteLine($"Баланс Ивана после перевода: {ivan.Balance}");
-        Console.WriteLine($"Баланс Марии после перевода: {maria.Balance}");
-
-        Console.WriteLine("\n=== 4. Обработка ошибок ===");
-        try { ivan.Withdraw(100m, "9999"); } catch (Exception e) { Console.WriteLine($"Неверный ПИН: {e.Message}"); }
-        try { ivan.Deposit(-50m); } catch (Exception e) { Console.WriteLine($"Отрицательное пополнение: {e.Message}"); }
-        try { ivan.Withdraw(99999m, "1234"); } catch (Exception e) { Console.WriteLine($"Перерасход: {e.Message}"); }
-
-        try
+        private static bool HasExtraCharacters(string input)
         {
-            dynamic dynIvan = ivan;
-            dynIvan.Balance = 100m;
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine($"Попытка изменения Balance: {e.Message}");
+            if (input.Length == 0) return true;
+            int start = 0;
+            if (input[0] == '-')
+            {
+                if (input.Length == 1) return true;
+                start = 1;
+            }
+            for (int i = start; i < input.Length; i++)
+            {
+                char c = input[i];
+                if (c < '0' || c > '9') return true;
+            }
+            return false;
         }
 
-        Console.WriteLine("\n=== 5. Наследование и Инкапсуляция ===");
-        Console.WriteLine($"issubclass(SavingsAccount, BankAccount): {typeof(SavingsAccount).IsSubclassOf(typeof(BankAccount))}");
-        Console.WriteLine($"isinstance(maria, BankAccount): {maria is BankAccount}");
-        Console.WriteLine($"isinstance(ivan, SavingsAccount): {ivan is SavingsAccount}");
+        // Внешняя многофазная сортировка:
+        // серии из памяти -> распределение по Фибоначчи на два файла ->
+        // попарное слияние с чередованием ролей трёх файлов.
+        // null в списке серий обозначает пустышку, расходуемую в первой фазе.
+        private static List<int> ExternalMultiPhaseSort(List<int> numbers)
+        {
+            var runs = new List<List<int>>();
+            for (int i = 0; i < numbers.Count; i += RUN_SIZE)
+            {
+                int len = Math.Min(RUN_SIZE, numbers.Count - i);
+                var run = numbers.GetRange(i, len);
+                run.Sort();
+                runs.Add(run);
+                Console.WriteLine($"  Серия {runs.Count}: [{string.Join(", ", run)}]");
+            }
 
-        try
-        {
-            Console.WriteLine($"Прямой доступ к _pin: {ivan.GetType().GetField("_pin", BindingFlags.NonPublic | BindingFlags.Instance)}");
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine($"Ошибка: {e.Message}");
+            int runCount = runs.Count;
+            if (runCount <= 1)
+                return runs.Count > 0 ? runs[0] : new List<int>();
+
+            Console.WriteLine($"\nВсего серий: {runCount}");
+
+            var fib = new List<int> { 0, 1 };
+            while (fib[^1] < runCount)
+                fib.Add(fib[^1] + fib[^2]);
+
+            int nIdx = fib.Count - 1;
+            int Fk1 = fib[nIdx];
+            int Fk  = fib[nIdx - 1];
+            int Fkm1 = fib[nIdx - 2];
+
+            // Пустышки дополняют A до F(k), чтобы на A и B пришлось F(k) и F(k-1) серий.
+            int dummies = Fk1 - runCount;
+            int aReal   = Fk - dummies;
+            int bReal   = Fkm1;
+
+            Console.WriteLine($"  Фибоначчи: F(k+1)={Fk1}, F(k)={Fk}, F(k-1)={Fkm1}");
+            Console.WriteLine($"  Распределение: A = {aReal} серий (+{dummies} пустышек), B = {bReal} серий");
+
+            var fileA = new List<List<int>?>();
+            var fileB = new List<List<int>?>();
+            var fileC = new List<List<int>?>();
+
+            for (int i = 0; i < dummies; i++)
+                fileA.Add(null);
+
+            int idx = 0;
+            for (int i = 0; i < aReal; i++) fileA.Add(runs[idx++]);
+            for (int i = 0; i < bReal; i++) fileB.Add(runs[idx++]);
+
+            var files = new List<List<List<int>?>> { fileA, fileB, fileC };
+            string[] names = { "A", "B", "C" };
+
+            int outputIdx = 2;
+            int input1Idx = 0;
+            int input2Idx = 1;
+            int phase = 0;
+
+            while (true)
+            {
+                int totalReal = files.Sum(f => f.Count(r => r != null));
+                if (totalReal <= 1) break;
+
+                phase++;
+                Console.WriteLine($"\nФаза {phase}:");
+                Console.WriteLine($"  До:      A={CountReal(files[0])}, B={CountReal(files[1])}, C={CountReal(files[2])}");
+                Console.WriteLine($"  Входы:   {names[input1Idx]} и {names[input2Idx]}  ->  Выход: {names[outputIdx]}");
+
+                var input1 = files[input1Idx];
+                var input2 = files[input2Idx];
+                var output = files[outputIdx];
+
+                int merges = 0;
+                while (input1.Count > 0 && input2.Count > 0)
+                {
+                    var r1 = input1[0]; input1.RemoveAt(0);
+                    var r2 = input2[0]; input2.RemoveAt(0);
+                    output.Add(MergeRuns(r1, r2));
+                    merges++;
+                }
+
+                Console.WriteLine($"  Слияний: {merges}");
+                Console.WriteLine($"  После:   A={CountReal(files[0])}, B={CountReal(files[1])}, C={CountReal(files[2])}");
+
+                // Опустевший файл становится выходным на следующей фазе — суть многофазности.
+                int emptyIdx = -1;
+                for (int i = 0; i < 3; i++)
+                    if (files[i].Count == 0) { emptyIdx = i; break; }
+
+                if (emptyIdx == -1)
+                    throw new InvalidOperationException("Многофазное слияние застряло: нет пустого файла.");
+
+                outputIdx = emptyIdx;
+                input1Idx = (emptyIdx + 1) % 3;
+                input2Idx = (emptyIdx + 2) % 3;
+            }
+
+            foreach (var f in files)
+                if (f.Count > 0)
+                {
+                    var r = f[0];
+                    if (r is not null) return r;
+                }
+
+            return new List<int>();
         }
 
-        try
-        {
-            var pinField = typeof(BankAccount).GetField("_pin", BindingFlags.NonPublic | BindingFlags.Instance);
-            Console.WriteLine($"Доступ через Reflection (аналог name mangling): {pinField?.GetValue(ivan)}");
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine($"Ошибка: {e.Message}");
-        }
+        private static int CountReal(List<List<int>?> f) => f.Count(r => r != null);
 
-        Console.WriteLine("\n=== 6. Проверка типов ===");
-        Console.WriteLine("Success: no issues found (C# компилятор проверяет типы на этапе сборки)");
+        private static List<int> MergeRuns(List<int>? run1, List<int>? run2)
+        {
+            if (run1 == null) return run2 == null ? new List<int>() : new List<int>(run2);
+            if (run2 == null) return new List<int>(run1);
+
+            var result = new List<int>(run1.Count + run2.Count);
+            int i = 0, j = 0;
+            while (i < run1.Count && j < run2.Count)
+                result.Add(run1[i] <= run2[j] ? run1[i++] : run2[j++]);
+            while (i < run1.Count) result.Add(run1[i++]);
+            while (j < run2.Count) result.Add(run2[j++]);
+            return result;
+        }
     }
 }
