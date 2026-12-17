@@ -1,7 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Text;
+﻿using System.Text;
 
 namespace Homework
 {
@@ -131,28 +128,31 @@ namespace Homework
     // Хеш-таблица с наложением: коллизии разрешаются связными списками
     internal sealed class ChainHashTable
     {
-        private sealed class Node
+        private sealed class Entry
         {
             public readonly string Key;
             public int Count;
-            public Node? Next;
-            public Node(string key) { Key = key; Count = 1; }
+
+            public Entry(string key)
+            {
+                Key = key;
+                Count = 1;
+            }
         }
 
-        private Node?[] _buckets;
+        private List<Entry>?[] _buckets;
         private int _count;
         private const double MaxLoadFactor = 0.75;
 
         public ChainHashTable(int initialCapacity = 17)
         {
-            _buckets = new Node?[NextPrime(initialCapacity)];
+            _buckets = new List<Entry>?[NextPrime(initialCapacity)];
         }
 
         public int Capacity => _buckets.Length;
         public int Count => _count;
         public double LoadFactor => (double)_count / _buckets.Length;
 
-        // Полиномиальный хеш без переполнений
         private int IndexOf(string key)
         {
             uint m = (uint)_buckets.Length;
@@ -165,43 +165,57 @@ namespace Homework
         public void Add(string key)
         {
             int idx = IndexOf(key);
-            for (Node? n = _buckets[idx]; n is not null; n = n.Next)
+            List<Entry> list = _buckets[idx] ??= new List<Entry>();
+
+            for (int i = 0; i < list.Count; i++)
             {
-                if (n.Key == key) { n.Count++; return; }
+                if (list[i].Key == key)
+                {
+                    list[i].Count++;
+                    return;
+                }
             }
 
-            _buckets[idx] = new Node(key) { Next = _buckets[idx] };
+            list.Add(new Entry(key));
             _count++;
 
-            // Таблица растёт динамически — файл может быть каким угодно большим
             if (LoadFactor > MaxLoadFactor)
                 Rehash(NextPrime(_buckets.Length * 2));
         }
 
         public bool TryGet(string key, out int count)
         {
-            for (Node? n = _buckets[IndexOf(key)]; n is not null; n = n.Next)
+            List<Entry>? list = _buckets[IndexOf(key)];
+            if (list is not null)
             {
-                if (n.Key == key) { count = n.Count; return true; }
+                foreach (Entry e in list)
+                {
+                    if (e.Key == key)
+                    {
+                        count = e.Count;
+                        return true;
+                    }
+                }
             }
+
             count = 0;
             return false;
         }
 
         private void Rehash(int newCapacity)
         {
-            Node?[] old = _buckets;
-            _buckets = new Node?[newCapacity];
-            foreach (Node? head in old)
+            List<Entry>?[] old = _buckets;
+            _buckets = new List<Entry>?[newCapacity];
+
+            foreach (List<Entry>? list in old)
             {
-                Node? n = head;
-                while (n is not null)
+                if (list is null) continue;
+
+                foreach (Entry e in list)
                 {
-                    Node? next = n.Next;
-                    int idx = IndexOf(n.Key);
-                    n.Next = _buckets[idx];
-                    _buckets[idx] = n;
-                    n = next;
+                    int idx = IndexOf(e.Key);
+                    List<Entry> target = _buckets[idx] ??= new List<Entry>();
+                    target.Add(e);
                 }
             }
         }
@@ -211,11 +225,10 @@ namespace Homework
             get
             {
                 int collisions = 0;
-                foreach (Node? head in _buckets)
+                foreach (List<Entry>? list in _buckets)
                 {
-                    int len = 0;
-                    for (Node? n = head; n is not null; n = n.Next) len++;
-                    if (len > 1) collisions += len - 1;
+                    if (list is not null && list.Count > 1)
+                        collisions += list.Count - 1;
                 }
                 return collisions;
             }
@@ -226,11 +239,10 @@ namespace Homework
             get
             {
                 int max = 0;
-                foreach (Node? head in _buckets)
+                foreach (List<Entry>? list in _buckets)
                 {
-                    int len = 0;
-                    for (Node? n = head; n is not null; n = n.Next) len++;
-                    if (len > max) max = len;
+                    if (list is not null && list.Count > max)
+                        max = list.Count;
                 }
                 return max;
             }
@@ -240,11 +252,12 @@ namespace Homework
         {
             for (int i = 0; i < _buckets.Length; i++)
             {
-                Node? head = _buckets[i];
-                if (head is null) continue;
+                List<Entry>? list = _buckets[i];
+                if (list is null || list.Count == 0) continue;
+
                 w.Write($"[{i,3}] ");
-                for (Node? n = head; n is not null; n = n.Next)
-                    w.Write($"{n.Key}({n.Count}) -> ");
+                foreach (Entry e in list)
+                    w.Write($"{e.Key}({e.Count}) -> ");
                 w.WriteLine("null");
             }
         }
