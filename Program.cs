@@ -1,282 +1,246 @@
-﻿using System.Text;
+﻿using System.Globalization;
+using System.Text;
 
-namespace Homework
+namespace LinkedListApp
 {
-    internal static class Program
+    public class Node
     {
-        static void Main(string[] args)
+        public double Value { get; set; }
+        public Node Next { get; set; }
+
+        public Node(double value)
         {
-            try { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); } catch { }
-
-            try
-            {
-                Console.InputEncoding = Encoding.UTF8;
-                Console.OutputEncoding = Encoding.UTF8;
-            }
-            catch (IOException) { }
-
-            string path = args.Length > 0 ? args[0] : "input.txt";
-            if (!File.Exists(path))
-            {
-                Console.WriteLine($"File not found: {Path.GetFullPath(path)}");
-                return;
-            }
-
-            var table = new ChainHashTable();
-            long totalWords = 0;
-
-            try
-            {
-                Encoding fileEncoding = DetectEncoding(path);
-                using var reader = new StreamReader(path, fileEncoding, detectEncodingFromByteOrderMarks: true);
-                string? line;
-                while ((line = reader.ReadLine()) is not null)
-                {
-                    foreach (string word in Tokenizer.EnumerateWords(line))
-                    {
-                        table.Add(word);
-                        totalWords++;
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Console.WriteLine($"Error reading file: {ex.Message}");
-                return;
-            }
-
-            Console.WriteLine($"File: {Path.GetFullPath(path)}");
-            Console.WriteLine($"Total words: {totalWords}");
-            Console.WriteLine($"Distinct words: {table.Count}");
-            Console.WriteLine($"Buckets in table: {table.Capacity}");
-            Console.WriteLine($"Load factor: {table.LoadFactor:F3}");
-            Console.WriteLine($"Collisions: {table.CollisionCount}");
-            Console.WriteLine($"Max chain length: {table.MaxChainLength}");
-            Console.WriteLine();
-
-            Console.WriteLine("Table contents (bucket index: word(count) -> ...):");
-            table.Dump(Console.Out);
-
-            Console.WriteLine();
-            Console.WriteLine("Search: enter words (empty line to exit).");
-            while (true)
-            {
-                Console.Write("> ");
-                string? query = Console.ReadLine();
-                if (string.IsNullOrWhiteSpace(query)) break;
-
-                string? key = Tokenizer.EnumerateWords(query).FirstOrDefault();
-                if (key is null) continue;
-
-                Console.WriteLine(table.TryGet(key, out int count)
-                    ? $"  \"{key}\" — frequency {count}"
-                    : $"  \"{key}\" not found");
-            }
-        }
-        private static Encoding DetectEncoding(string path)
-        {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var buf = new byte[4096];
-            int read = fs.Read(buf, 0, buf.Length);
-
-            if (read >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF)
-                return new UTF8Encoding(true);
-            if (read >= 2 && buf[0] == 0xFF && buf[1] == 0xFE) return Encoding.Unicode;
-            if (read >= 2 && buf[0] == 0xFE && buf[1] == 0xFF) return Encoding.BigEndianUnicode;
-
-            int len = read;
-            if (read == buf.Length)
-            {
-                int back = 0;
-                while (back < 3 && len > 0 && (buf[len - 1] & 0xC0) == 0x80) { len--; back++; }
-                if (len > 0 && (buf[len - 1] & 0x80) != 0) len--;
-            }
-
-            try
-            {
-                new UTF8Encoding(false, true).GetString(buf, 0, len);
-                return new UTF8Encoding(false);
-            }
-            catch (DecoderFallbackException)
-            {
-                try { return Encoding.GetEncoding(1251); }
-                catch (NotSupportedException) { return Encoding.Latin1; }
-            }
+            Value = value;
+            Next = null;
         }
     }
 
-    internal static class Tokenizer
+    public class SinglyLinkedList
     {
-        public static IEnumerable<string> EnumerateWords(string line)
+        public Node Head { get; private set; }
+        public int Count { get; private set; }
+
+        public SinglyLinkedList()
         {
-            var sb = new StringBuilder();
-            foreach (char ch in line)
+            Head = null;
+            Count = 0;
+        }
+
+        public void Add(double value)
+        {
+            Node newNode = new Node(value);
+            if (Head == null)
             {
-                if (char.IsLetter(ch))
-                    sb.Append(char.ToLowerInvariant(ch));
-                else if (sb.Length > 0)
+                Head = newNode;
+            }
+            else
+            {
+                Node current = Head;
+                while (current.Next != null)
+                    current = current.Next;
+                current.Next = newNode;
+            }
+            Count++;
+        }
+
+        public bool Remove(double value)
+        {
+            if (Head == null) return false;
+
+            if (Head.Value.Equals(value))
+            {
+                Head = Head.Next;
+                Count--;
+                return true;
+            }
+
+            Node current = Head;
+            while (current.Next != null)
+            {
+                if (current.Next.Value.Equals(value))
                 {
-                    yield return sb.ToString();
-                    sb.Clear();
+                    current.Next = current.Next.Next;
+                    Count--;
+                    return true;
                 }
+                current = current.Next;
             }
-            if (sb.Length > 0)
-                yield return sb.ToString();
-        }
-    }
-
-    // Хеш-таблица с наложением: коллизии разрешаются связными списками
-    internal sealed class ChainHashTable
-    {
-        private sealed class Entry
-        {
-            public readonly string Key;
-            public int Count;
-
-            public Entry(string key)
-            {
-                Key = key;
-                Count = 1;
-            }
-        }
-
-        private List<Entry>?[] _buckets;
-        private int _count;
-        private const double MaxLoadFactor = 0.75;
-
-        public ChainHashTable(int initialCapacity = 17)
-        {
-            _buckets = new List<Entry>?[NextPrime(initialCapacity)];
-        }
-
-        public int Capacity => _buckets.Length;
-        public int Count => _count;
-        public double LoadFactor => (double)_count / _buckets.Length;
-
-        private int IndexOf(string key)
-        {
-            uint m = (uint)_buckets.Length;
-            uint h = 0;
-            foreach (char c in key)
-                h = (h * 31u + c) % m;
-            return (int)h;
-        }
-
-        public void Add(string key)
-        {
-            int idx = IndexOf(key);
-            List<Entry> list = _buckets[idx] ??= new List<Entry>();
-
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (list[i].Key == key)
-                {
-                    list[i].Count++;
-                    return;
-                }
-            }
-
-            list.Add(new Entry(key));
-            _count++;
-
-            if (LoadFactor > MaxLoadFactor)
-                Rehash(NextPrime(_buckets.Length * 2));
-        }
-
-        public bool TryGet(string key, out int count)
-        {
-            List<Entry>? list = _buckets[IndexOf(key)];
-            if (list is not null)
-            {
-                foreach (Entry e in list)
-                {
-                    if (e.Key == key)
-                    {
-                        count = e.Count;
-                        return true;
-                    }
-                }
-            }
-
-            count = 0;
             return false;
         }
 
-        private void Rehash(int newCapacity)
+        public bool RemoveAt(int index)
         {
-            List<Entry>?[] old = _buckets;
-            _buckets = new List<Entry>?[newCapacity];
+            if (index < 0 || index >= Count) return false;
 
-            foreach (List<Entry>? list in old)
+            if (index == 0)
             {
-                if (list is null) continue;
-
-                foreach (Entry e in list)
-                {
-                    int idx = IndexOf(e.Key);
-                    List<Entry> target = _buckets[idx] ??= new List<Entry>();
-                    target.Add(e);
-                }
+                Head = Head.Next;
+                Count--;
+                return true;
             }
-        }
 
-        public int CollisionCount
-        {
-            get
-            {
-                int collisions = 0;
-                foreach (List<Entry>? list in _buckets)
-                {
-                    if (list is not null && list.Count > 1)
-                        collisions += list.Count - 1;
-                }
-                return collisions;
-            }
-        }
+            Node current = Head;
+            for (int i = 0; i < index - 1; i++)
+                current = current.Next;
 
-        public int MaxChainLength
-        {
-            get
-            {
-                int max = 0;
-                foreach (List<Entry>? list in _buckets)
-                {
-                    if (list is not null && list.Count > max)
-                        max = list.Count;
-                }
-                return max;
-            }
-        }
-
-        public void Dump(TextWriter w)
-        {
-            for (int i = 0; i < _buckets.Length; i++)
-            {
-                List<Entry>? list = _buckets[i];
-                if (list is null || list.Count == 0) continue;
-
-                w.Write($"[{i,3}] ");
-                foreach (Entry e in list)
-                    w.Write($"{e.Key}({e.Count}) -> ");
-                w.WriteLine("null");
-            }
-        }
-
-        private static int NextPrime(int n)
-        {
-            if (n < 2) return 2;
-            if (n % 2 == 0) n++;
-            while (!IsPrime(n)) n += 2;
-            return n;
-        }
-
-        private static bool IsPrime(int n)
-        {
-            if (n < 2) return false;
-            if (n % 2 == 0) return n == 2;
-            for (int d = 3; (long)d * d <= n; d += 2)
-                if (n % d == 0) return false;
+            current.Next = current.Next.Next;
+            Count--;
             return true;
+        }
+
+        public void Print(string title = "List")
+        {
+            Console.Write($"{title}: ");
+            Node current = Head;
+            if (current == null)
+            {
+                Console.WriteLine("(empty)");
+                return;
+            }
+            while (current != null)
+            {
+                Console.Write($"{current.Value:F2}");
+                if (current.Next != null) Console.Write(" -> ");
+                current = current.Next;
+            }
+            Console.WriteLine();
+        }
+
+        // ==================== MERGE SORT ====================
+
+        public void MergeSort()
+        {
+            Head = MergeSortRecursive(Head);
+        }
+
+        private Node MergeSortRecursive(Node head)
+        {
+            if (head == null || head.Next == null)
+                return head;
+
+            Node middle = GetMiddle(head);
+            Node nextOfMiddle = middle.Next;
+            middle.Next = null;
+
+            Node left = MergeSortRecursive(head);
+            Node right = MergeSortRecursive(nextOfMiddle);
+
+            return Merge(left, right);
+        }
+
+        private Node GetMiddle(Node head)
+        {
+            if (head == null) return null;
+
+            Node slow = head;
+            Node fast = head.Next;
+
+            while (fast != null)
+            {
+                fast = fast.Next;
+                if (fast != null)
+                {
+                    slow = slow.Next;
+                    fast = fast.Next;
+                }
+            }
+            return slow;
+        }
+
+        private Node Merge(Node a, Node b)
+        {
+            Node dummy = new Node(0);
+            Node tail = dummy;
+
+            while (a != null && b != null)
+            {
+                if (a.Value <= b.Value)
+                {
+                    tail.Next = a;
+                    a = a.Next;
+                }
+                else
+                {
+                    tail.Next = b;
+                    b = b.Next;
+                }
+                tail = tail.Next;
+            }
+
+            tail.Next = (a != null) ? a : b;
+
+            return dummy.Next;
+        }
+    }
+    class Program
+    {
+        static bool TryParseToken(string token, out double value)
+        {
+            value = 0;
+            if (string.IsNullOrWhiteSpace(token)) return false;
+
+            token = token.Replace(',', '.');
+
+            if (token.Contains('/'))
+            {
+                string[] parts = token.Split('/');
+                if (parts.Length == 2 &&
+                    double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double num) &&
+                    double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double den) &&
+                    den != 0)
+                {
+                    value = num / den;
+                    if (value == 0) value = 0;
+                    return true;
+                }
+                return false;
+            }
+
+            bool ok = double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+            if (ok && value == 0) value = 0;
+            return ok;
+        }
+
+        static void Main(string[] args)
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            SinglyLinkedList list = new SinglyLinkedList();
+
+            Console.WriteLine("Enter real numbers separated by spaces:");
+            Console.Write("> ");
+            string line = Console.ReadLine();
+
+            if (!string.IsNullOrWhiteSpace(line))
+            {
+                foreach (string token in line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (TryParseToken(token, out double value))
+                        list.Add(value);
+                }
+            }
+
+            Console.WriteLine($"\nNumber of elements entered: {list.Count}");
+            list.Print("Original list");
+
+            if (list.Count > 0)
+            {
+                Console.Write("\nEnter a value to remove (or leave empty to skip): ");
+                string input = Console.ReadLine();
+                if (!string.IsNullOrWhiteSpace(input))
+                {
+                    if (TryParseToken(input.Trim(), out double toRemove))
+                    {
+                        bool removed = list.Remove(toRemove);
+                        Console.WriteLine(removed
+                            ? $"Value {toRemove} removed."
+                            : $"Value {toRemove} not found.");
+                        list.Print("List after removal");
+                    }
+                }
+            }
+
+            list.MergeSort();
+            list.Print("\nSorted list (Merge Sort)");
         }
     }
 }
