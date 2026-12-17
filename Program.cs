@@ -7,22 +7,26 @@ namespace LinkedListApp
     {
         public double Value { get; set; }
         public Node Next { get; set; }
+        public Node Prev { get; set; }
 
         public Node(double value)
         {
             Value = value;
             Next = null;
+            Prev = null;
         }
     }
 
-    public class SinglyLinkedList
+    public class DoublyLinkedList
     {
         public Node Head { get; private set; }
+        public Node Tail { get; private set; }
         public int Count { get; private set; }
 
-        public SinglyLinkedList()
+        public DoublyLinkedList()
         {
             Head = null;
+            Tail = null;
             Count = 0;
         }
 
@@ -32,34 +36,34 @@ namespace LinkedListApp
             if (Head == null)
             {
                 Head = newNode;
+                Tail = newNode;
             }
             else
             {
-                Node current = Head;
-                while (current.Next != null)
-                    current = current.Next;
-                current.Next = newNode;
+                Tail.Next = newNode;
+                newNode.Prev = Tail;
+                Tail = newNode;
             }
             Count++;
         }
 
         public bool Remove(double value)
         {
-            if (Head == null) return false;
-
-            if (Head.Value.Equals(value))
-            {
-                Head = Head.Next;
-                Count--;
-                return true;
-            }
-
             Node current = Head;
-            while (current.Next != null)
+            while (current != null)
             {
-                if (current.Next.Value.Equals(value))
+                if (current.Value.Equals(value))
                 {
-                    current.Next = current.Next.Next;
+                    if (current.Prev != null)
+                        current.Prev.Next = current.Next;
+                    else
+                        Head = current.Next;
+
+                    if (current.Next != null)
+                        current.Next.Prev = current.Prev;
+                    else
+                        Tail = current.Prev;
+
                     Count--;
                     return true;
                 }
@@ -72,18 +76,20 @@ namespace LinkedListApp
         {
             if (index < 0 || index >= Count) return false;
 
-            if (index == 0)
-            {
-                Head = Head.Next;
-                Count--;
-                return true;
-            }
-
             Node current = Head;
-            for (int i = 0; i < index - 1; i++)
+            for (int i = 0; i < index; i++)
                 current = current.Next;
 
-            current.Next = current.Next.Next;
+            if (current.Prev != null)
+                current.Prev.Next = current.Next;
+            else
+                Head = current.Next;
+
+            if (current.Next != null)
+                current.Next.Prev = current.Prev;
+            else
+                Tail = current.Prev;
+
             Count--;
             return true;
         }
@@ -106,11 +112,43 @@ namespace LinkedListApp
             Console.WriteLine();
         }
 
+        // Печать списка справа налево (проверка ссылок Prev)
+        public void PrintReverse(string title = "Reverse list")
+        {
+            Console.Write($"{title}: ");
+            Node current = Tail;
+            if (current == null)
+            {
+                Console.WriteLine("(empty)");
+                return;
+            }
+            while (current != null)
+            {
+                Console.Write($"{current.Value:F2}");
+                if (current.Prev != null) Console.Write(" <- ");
+                current = current.Prev;
+            }
+            Console.WriteLine();
+        }
+
         // ==================== MERGE SORT ====================
 
         public void MergeSort()
         {
             Head = MergeSortRecursive(Head);
+
+            if (Head == null)
+            {
+                Tail = null;
+                return;
+            }
+
+            Head.Prev = null;
+
+            Node current = Head;
+            while (current.Next != null)
+                current = current.Next;
+            Tail = current;
         }
 
         private Node MergeSortRecursive(Node head)
@@ -120,7 +158,10 @@ namespace LinkedListApp
 
             Node middle = GetMiddle(head);
             Node nextOfMiddle = middle.Next;
+
             middle.Next = null;
+            if (nextOfMiddle != null)
+                nextOfMiddle.Prev = null;
 
             Node left = MergeSortRecursive(head);
             Node right = MergeSortRecursive(nextOfMiddle);
@@ -154,24 +195,36 @@ namespace LinkedListApp
 
             while (a != null && b != null)
             {
+                Node chosen;
                 if (a.Value <= b.Value)
                 {
-                    tail.Next = a;
+                    chosen = a;
                     a = a.Next;
                 }
                 else
                 {
-                    tail.Next = b;
+                    chosen = b;
                     b = b.Next;
                 }
-                tail = tail.Next;
+
+                chosen.Prev = tail;
+                tail.Next = chosen;
+                tail = chosen;
             }
 
-            tail.Next = (a != null) ? a : b;
+            Node remaining = (a != null) ? a : b;
+            tail.Next = remaining;
+            if (remaining != null)
+                remaining.Prev = tail;
 
-            return dummy.Next;
+            Node result = dummy.Next;
+            if (result != null)
+                result.Prev = null;
+
+            return result;
         }
     }
+
     class Program
     {
         static bool TryParseToken(string token, out double value)
@@ -204,7 +257,7 @@ namespace LinkedListApp
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
-            SinglyLinkedList list = new SinglyLinkedList();
+            DoublyLinkedList list = new DoublyLinkedList();
 
             Console.WriteLine("Enter real numbers separated by spaces:");
             Console.Write("> ");
@@ -221,6 +274,7 @@ namespace LinkedListApp
 
             Console.WriteLine($"\nNumber of elements entered: {list.Count}");
             list.Print("Original list");
+            list.PrintReverse("Original list (reverse)");
 
             if (list.Count > 0)
             {
@@ -235,12 +289,14 @@ namespace LinkedListApp
                             ? $"Value {toRemove} removed."
                             : $"Value {toRemove} not found.");
                         list.Print("List after removal");
+                        list.PrintReverse("List after removal (reverse)");
                     }
                 }
             }
 
             list.MergeSort();
             list.Print("\nSorted list (Merge Sort)");
+            list.PrintReverse("Sorted list (reverse)");
         }
     }
 }
