@@ -21,7 +21,7 @@ namespace Homework
             string path = args.Length > 0 ? args[0] : "input.txt";
             if (!File.Exists(path))
             {
-                Console.WriteLine($"Файл не найден: {Path.GetFullPath(path)}");
+                Console.WriteLine($"File not found: {Path.GetFullPath(path)}");
                 return;
             }
 
@@ -44,24 +44,24 @@ namespace Homework
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Console.WriteLine($"Ошибка чтения файла: {ex.Message}");
+                Console.WriteLine($"Error reading file: {ex.Message}");
                 return;
             }
 
-            Console.WriteLine($"Файл: {Path.GetFullPath(path)}");
-            Console.WriteLine($"Всего слов: {totalWords}");
-            Console.WriteLine($"Различных слов: {table.Count}");
-            Console.WriteLine($"Корзин в таблице: {table.Capacity}");
-            Console.WriteLine($"Коэффициент заполнения: {table.LoadFactor:F3}");
-            Console.WriteLine($"Коллизий: {table.CollisionCount}");
-            Console.WriteLine($"Максимальная длина цепочки: {table.MaxChainLength}");
+            Console.WriteLine($"File: {Path.GetFullPath(path)}");
+            Console.WriteLine($"Total words: {totalWords}");
+            Console.WriteLine($"Distinct words: {table.Count}");
+            Console.WriteLine($"Buckets in table: {table.Capacity}");
+            Console.WriteLine($"Load factor: {table.LoadFactor:F3}");
+            Console.WriteLine($"Collisions: {table.CollisionCount}");
+            Console.WriteLine($"Max chain length: {table.MaxChainLength}");
             Console.WriteLine();
 
-            Console.WriteLine("Содержимое таблицы (индекс корзины: слово(частота) -> ...):");
+            Console.WriteLine("Table contents (bucket index: word(count) -> ...):");
             table.Dump(Console.Out);
 
             Console.WriteLine();
-            Console.WriteLine("Поиск: вводите слова (пустая строка — выход).");
+            Console.WriteLine("Search: enter words (empty line to exit).");
             while (true)
             {
                 Console.Write("> ");
@@ -72,11 +72,10 @@ namespace Homework
                 if (key is null) continue;
 
                 Console.WriteLine(table.TryGet(key, out int count)
-                    ? $"  «{key}» — частота {count}"
-                    : $"  «{key}» не найдено");
+                    ? $"  \"{key}\" — frequency {count}"
+                    : $"  \"{key}\" not found");
             }
         }
-
         private static Encoding DetectEncoding(string path)
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -111,7 +110,6 @@ namespace Homework
 
     internal static class Tokenizer
     {
-        // Слова — только последовательности букв (латиница + кириллица), в нижнем регистре.
         public static IEnumerable<string> EnumerateWords(string line)
         {
             var sb = new StringBuilder();
@@ -130,7 +128,7 @@ namespace Homework
         }
     }
 
-    // Хеш-таблица с наложением: коллизии разрешаются цепочками (связными списками).
+    // Хеш-таблица с наложением: коллизии разрешаются связными списками
     internal sealed class ChainHashTable
     {
         private sealed class Node
@@ -154,7 +152,7 @@ namespace Homework
         public int Count => _count;
         public double LoadFactor => (double)_count / _buckets.Length;
 
-        // Полиномиальный хеш: h = Σ c_i * 31^(n-1-i) (mod m), без переполнений.
+        // Полиномиальный хеш без переполнений
         private int IndexOf(string key)
         {
             uint m = (uint)_buckets.Length;
