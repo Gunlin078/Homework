@@ -17,13 +17,13 @@ namespace LinkedListApp
         }
     }
 
-    public class DoublyLinkedList
+    public class CircularDoublyLinkedList
     {
         public Node Head { get; private set; }
         public Node Tail { get; private set; }
         public int Count { get; private set; }
 
-        public DoublyLinkedList()
+        public CircularDoublyLinkedList()
         {
             Head = null;
             Tail = null;
@@ -37,11 +37,15 @@ namespace LinkedListApp
             {
                 Head = newNode;
                 Tail = newNode;
+                newNode.Next = newNode;
+                newNode.Prev = newNode;
             }
             else
             {
-                Tail.Next = newNode;
-                newNode.Prev = Tail;
+                newNode.Next = Head;      // новый узел -> начало
+                newNode.Prev = Tail;      // новый узел <- конец
+                Tail.Next = newNode;      // старый конец -> новый
+                Head.Prev = newNode;      // начало <- новый
                 Tail = newNode;
             }
             Count++;
@@ -49,26 +53,19 @@ namespace LinkedListApp
 
         public bool Remove(double value)
         {
+            if (Head == null) return false;
+
             Node current = Head;
-            while (current != null)
+            do
             {
                 if (current.Value.Equals(value))
                 {
-                    if (current.Prev != null)
-                        current.Prev.Next = current.Next;
-                    else
-                        Head = current.Next;
-
-                    if (current.Next != null)
-                        current.Next.Prev = current.Prev;
-                    else
-                        Tail = current.Prev;
-
-                    Count--;
+                    RemoveNode(current);
                     return true;
                 }
                 current = current.Next;
-            }
+            } while (current != Head);
+
             return false;
         }
 
@@ -80,75 +77,86 @@ namespace LinkedListApp
             for (int i = 0; i < index; i++)
                 current = current.Next;
 
-            if (current.Prev != null)
-                current.Prev.Next = current.Next;
-            else
-                Head = current.Next;
-
-            if (current.Next != null)
-                current.Next.Prev = current.Prev;
-            else
-                Tail = current.Prev;
-
-            Count--;
+            RemoveNode(current);
             return true;
+        }
+
+        private void RemoveNode(Node node)
+        {
+            if (Count == 1)
+            {
+                Head = null;
+                Tail = null;
+            }
+            else
+            {
+                node.Prev.Next = node.Next;
+                node.Next.Prev = node.Prev;
+
+                if (node == Head) Head = node.Next;
+                if (node == Tail) Tail = node.Prev;
+
+                node.Next = null;
+                node.Prev = null;
+            }
+            Count--;
         }
 
         public void Print(string title = "List")
         {
             Console.Write($"{title}: ");
-            Node current = Head;
-            if (current == null)
+            if (Head == null)
             {
                 Console.WriteLine("(empty)");
                 return;
             }
-            while (current != null)
+            Node current = Head;
+            do
             {
                 Console.Write($"{current.Value:F2}");
-                if (current.Next != null) Console.Write(" -> ");
                 current = current.Next;
-            }
-            Console.WriteLine();
+                if (current != Head) Console.Write(" -> ");
+            } while (current != Head);
+            Console.WriteLine("  (circular)");
         }
 
-        // Печать списка справа налево (проверка ссылок Prev)
         public void PrintReverse(string title = "Reverse list")
         {
             Console.Write($"{title}: ");
-            Node current = Tail;
-            if (current == null)
+            if (Tail == null)
             {
                 Console.WriteLine("(empty)");
                 return;
             }
-            while (current != null)
+            Node current = Tail;
+            do
             {
                 Console.Write($"{current.Value:F2}");
-                if (current.Prev != null) Console.Write(" <- ");
                 current = current.Prev;
-            }
-            Console.WriteLine();
+                if (current != Tail) Console.Write(" <- ");
+            } while (current != Tail);
+            Console.WriteLine("  (circular)");
         }
 
         // ==================== MERGE SORT ====================
 
         public void MergeSort()
         {
-            Head = MergeSortRecursive(Head);
-
-            if (Head == null)
-            {
-                Tail = null;
+            if (Head == null || Count <= 1)
                 return;
-            }
 
             Head.Prev = null;
+            Tail.Next = null;
+
+            Head = MergeSortRecursive(Head);
 
             Node current = Head;
             while (current.Next != null)
                 current = current.Next;
             Tail = current;
+
+            Head.Prev = Tail;
+            Tail.Next = Head;
         }
 
         private Node MergeSortRecursive(Node head)
@@ -257,7 +265,7 @@ namespace LinkedListApp
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
-            DoublyLinkedList list = new DoublyLinkedList();
+            CircularDoublyLinkedList list = new CircularDoublyLinkedList();
 
             Console.WriteLine("Enter real numbers separated by spaces:");
             Console.Write("> ");
